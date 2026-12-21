@@ -34,6 +34,33 @@ async function newTokenUser(ip: string) {
 }
 
 describe("token auth flow", () => {
+  it("applies locally picked topics when the account is created", async () => {
+    const { POST } = await import("../src/app/api/auth/token/route");
+    const res = await POST(
+      call(
+        "/api/auth/token",
+        "POST",
+        {
+          selectedTopics: [
+            { slug: "gaming", name: "Gaming", priority: 8 },
+            { slug: "eigenes-thema", name: "Eigenes Thema", priority: 5 },
+          ],
+        },
+        { "cf-connecting-ip": "10.0.0.51" },
+      ),
+    );
+    expect(res.status).toBe(201);
+    const { user } = (await res.json()) as { user: { id: number } };
+
+    const { db } = await import("../src/db");
+    const { interests } = await import("../src/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const rows = await db.select().from(interests).where(eq(interests.userId, user.id));
+    const enabled = rows.filter((r) => r.enabled).map((r) => r.slug).sort();
+    expect(enabled).toEqual(["eigenes-thema", "gaming"]);
+    expect(rows.length).toBeGreaterThan(2);
+  });
+
   it("creates an account, logs in with the token and rejects bad tokens", async () => {
     const { token, user } = await newTokenUser("10.0.0.1");
     expect(token).toMatch(/^tl_[a-f0-9]{4}(-[a-f0-9]{4}){7}$/);
@@ -255,7 +282,8 @@ describe("live bookmarks, notifications inbox & guest migration", () => {
         {
           name: "Migrator",
           preferredLanguage: "de",
-          localBookmarkRawIds: [raw.id],
+          // 99_999_999 stands for a local bookmark whose raw article was cleaned up.
+          localBookmarkRawIds: [raw.id, 99_999_999],
         },
         { "cf-connecting-ip": "10.0.0.41" },
       ),
@@ -275,6 +303,7 @@ describe("live bookmarks, notifications inbox & guest migration", () => {
       .from(bookmarks)
       .where(eq(bookmarks.userId, created.user.id));
     expect(migratedBm.some((b) => b.rawArticleId === raw.id)).toBe(true);
+    expect(migratedBm.some((b) => b.rawArticleId === 99_999_999)).toBe(false);
 
     // Toggle off & back on via API
     const { POST: toggleBm } = await import(

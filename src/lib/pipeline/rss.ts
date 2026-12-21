@@ -124,6 +124,23 @@ export function sourceBackoffMs(errorCount: number): number {
   return Math.min(24 * 3600_000, 15 * 60_000 * 2 ** (errorCount - 3));
 }
 
+/**
+ * Picks the sources for one ingest run: least recently fetched first, skipping
+ * sources still in their error backoff. Without the skip, sources in backoff stay
+ * the "oldest" forever and take every slot, so healthy feeds stop being fetched.
+ */
+export function selectSourcesForRun<
+  T extends { errorCount: number; lastFetchedAt: Date | null },
+>(candidates: T[], now = Date.now(), limit = MAX_SOURCES_PER_RUN): T[] {
+  return candidates
+    .filter((src) => {
+      const backoff = sourceBackoffMs(src.errorCount);
+      return !(backoff > 0 && src.lastFetchedAt && now - src.lastFetchedAt.getTime() < backoff);
+    })
+    .sort((a, b) => (a.lastFetchedAt?.getTime() ?? 0) - (b.lastFetchedAt?.getTime() ?? 0))
+    .slice(0, limit);
+}
+
 async function runPool<T>(items: T[], size: number, worker: (item: T) => Promise<void>) {
   let next = 0;
   const runners = Array.from({ length: Math.min(size, items.length) }, async () => {
@@ -296,18 +313,17 @@ export async function ingestRssSources(limitPerSource = 12): Promise<{
   const processSource = async (src: (typeof activeSources)[number]) => {
     const sourceStart = Date.now();
     console.log(`[tageslage.rss] Quelle ${src.id} (${src.name}) gestartet`);
-    const backoff = sourceBackoffMs(src.errorCount);
-    if (
-      backoff > 0 &&
-      src.lastFetchedAt &&
-      Date.now() - src.lastFetchedAt.getTime() < backoff
-    ) {
-      return;
-    }
     try {
       if (src.respectRobots) {
         const allowed = await isAllowedByRobots(src.feedUrl);
-        if (!allowed) return;
+        if (!allowed) {
+          // Mark it as visited, or it stays the oldest source and blocks a slot every run.
+          await db
+            .update(sources)
+            .set({ lastFetchedAt: new Date(), lastError: "Durch robots.txt gesperrt." })
+            .where(eq(sources.id, src.id));
+          return;
+        }
       }
 
       const feed = await fetchFeedText(src.feedUrl, {
@@ -389,9 +405,7 @@ export async function ingestRssSources(limitPerSource = 12): Promise<{
     }
   };
 
-  const queue = [...activeSources]
-    .sort((a, b) => (a.lastFetchedAt?.getTime() ?? 0) - (b.lastFetchedAt?.getTime() ?? 0))
-    .slice(0, MAX_SOURCES_PER_RUN);
+  const queue = selectSourcesForRun(activeSources);
   await runPool(queue, FEED_CONCURRENCY, processSource);
 
   return { discovered, deduplicated, errors };
