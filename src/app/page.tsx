@@ -18,7 +18,7 @@ import {
   type BriefingArticleCard,
   type LiveNewsCard,
 } from "@/components/heute-feed";
-import { parseFeedView } from "@/lib/feed-view";
+import { parseFeedCategory, parseFeedView } from "@/lib/feed-view";
 import { classifyArticleCategory } from "@/lib/pipeline/classify";
 import { groupLiveFeedItems } from "@/lib/pipeline/clustering";
 import { cleanFeedSummary, isSponsoredOrPaywallTitle } from "@/lib/pipeline/rss";
@@ -44,7 +44,9 @@ export default async function HeutePage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const initialView = parseFeedView((await searchParams).ansicht);
+  const query = await searchParams;
+  const initialView = parseFeedView(query.ansicht);
+  const initialCategory = parseFeedCategory(query.kategorie);
   const shell = await getShellContext();
   const effectiveUserId = shell.effectiveUserId;
   const prefs = shell.prefs;
@@ -386,6 +388,7 @@ export default async function HeutePage({
         eveningTime={prefs?.eveningTime || "20:00"}
         briefingDateLabel={briefingDateLabel}
         initialView={initialView}
+        initialCategory={initialCategory}
         isFallbackDate={isFallbackDate}
         liveItems={liveItems}
         morningBriefing={morningBriefing}

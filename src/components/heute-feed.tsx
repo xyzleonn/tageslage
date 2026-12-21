@@ -13,7 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { getBriefingStats, getLiveFeedStats } from "@/lib/feed-stats";
-import { feedViewHref, type FeedView } from "@/lib/feed-view";
+import { feedHref, type FeedView } from "@/lib/feed-view";
 import { matchesUserInterest } from "@/lib/pipeline/classify";
 import { cn } from "@/lib/utils";
 
@@ -68,6 +68,7 @@ interface HeuteFeedProps {
   eveningTime: string;
   briefingDateLabel?: string | null;
   initialView?: FeedView;
+  initialCategory?: string;
   isFallbackDate?: boolean;
   liveItems: LiveNewsCard[];
   morningBriefing: {
@@ -95,6 +96,7 @@ export function HeuteFeed({
   eveningTime,
   briefingDateLabel = null,
   initialView = "live",
+  initialCategory = "alle",
   isFallbackDate = false,
   liveItems,
   morningBriefing,
@@ -107,18 +109,26 @@ export function HeuteFeed({
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
   const [view, setViewState] = useState<FeedView>(initialView);
+  const [selectedCategory, setSelectedCategoryState] =
+    useState<string>(initialCategory);
 
-  // Mirror the tab in the URL (replace, not push) so that returning from an
-  // article — e.g. via the iOS back swipe — lands in the same briefing.
-  const setView = (next: FeedView) => {
-    setViewState(next);
+  // Mirror tab and category in the URL (replace, not push) so that returning
+  // from an article — e.g. via the iOS back swipe — lands in the same place.
+  const syncUrl = (update: { view?: FeedView; category?: string }) => {
     window.history.replaceState(
       window.history.state,
       "",
-      feedViewHref(next, window.location.pathname, window.location.search),
+      feedHref(update, window.location.pathname, window.location.search),
     );
   };
-  const [selectedCategory, setSelectedCategory] = useState<string>("alle");
+  const setView = (next: FeedView) => {
+    setViewState(next);
+    syncUrl({ view: next });
+  };
+  const setSelectedCategory = (next: string) => {
+    setSelectedCategoryState(next);
+    syncUrl({ category: next });
+  };
   const [visitorTopics, setVisitorTopics] = useState<
     Array<{ slug: string; name: string }>
   >([]);

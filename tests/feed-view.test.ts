@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  feedHref,
   feedViewForEdition,
   feedViewHref,
+  parseFeedCategory,
   parseFeedView,
 } from "@/lib/feed-view";
 
@@ -26,5 +28,27 @@ describe("feed view URL state", () => {
     expect(feedViewForEdition("morning")).toBe("morning");
     expect(feedViewForEdition("evening")).toBe("evening");
     expect(feedViewForEdition(undefined)).toBe("live");
+  });
+
+  it("parses the kategorie param, defaulting to alle", () => {
+    expect(parseFeedCategory("politik")).toBe("politik");
+    expect(parseFeedCategory("tech-ki")).toBe("tech-ki");
+    expect(parseFeedCategory(undefined)).toBe("alle");
+    expect(parseFeedCategory("")).toBe("alle");
+    expect(parseFeedCategory("x".repeat(200))).toBe("alle");
+    expect(parseFeedCategory(["politik"])).toBe("alle");
+  });
+
+  it("keeps view and category independent in the URL", () => {
+    expect(feedHref({ category: "politik" })).toBe("/?kategorie=politik");
+    expect(feedHref({ category: "politik" }, "/", "?ansicht=morgen")).toBe(
+      "/?ansicht=morgen&kategorie=politik",
+    );
+    expect(
+      feedHref({ category: "alle" }, "/", "?ansicht=abend&kategorie=politik"),
+    ).toBe("/?ansicht=abend");
+    expect(feedHref({ view: "live" }, "/", "?ansicht=morgen&kategorie=sport")).toBe(
+      "/?kategorie=sport",
+    );
   });
 });
