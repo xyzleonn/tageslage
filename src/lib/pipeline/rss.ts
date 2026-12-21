@@ -13,18 +13,84 @@ const xmlParser = new XMLParser({
   trimValues: true,
 });
 
-const robotsCache = new Map<string, { disallow: string[]; fetchedAt: number }>();
+interface RobotsRule {
+  allow: boolean;
+  pattern: string;
+}
+
+const robotsCache = new Map<string, { rules: RobotsRule[]; fetchedAt: number }>();
 const MAX_ROBOTS_CACHE = 200;
+const ROBOTS_AGENT_TOKEN = "tageslage-news-bot";
+
+/**
+ * Parses robots.txt per RFC 9309: consecutive User-agent lines form one group,
+ * the group naming our bot wins over "*", and rules of all matching groups merge.
+ */
+export function parseRobotsRules(text: string, agentToken = ROBOTS_AGENT_TOKEN): RobotsRule[] {
+  const groups: Array<{ agents: string[]; rules: RobotsRule[] }> = [];
+  let current: { agents: string[]; rules: RobotsRule[] } | null = null;
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.split("#")[0].trim();
+    const colon = line.indexOf(":");
+    if (colon < 0) continue;
+    const key = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+
+    if (key === "user-agent") {
+      // A User-agent line after rules starts a new group.
+      if (!current || current.rules.length > 0) {
+        current = { agents: [], rules: [] };
+        groups.push(current);
+      }
+      current.agents.push(value.toLowerCase());
+    } else if ((key === "allow" || key === "disallow") && current) {
+      // An empty Disallow allows everything, so it adds no rule.
+      if (value) current.rules.push({ allow: key === "allow", pattern: value });
+    }
+  }
+
+  const token = agentToken.toLowerCase();
+  const own = groups.filter((g) => g.agents.includes(token));
+  const chosen = own.length > 0 ? own : groups.filter((g) => g.agents.includes("*"));
+  return chosen.flatMap((g) => g.rules);
+}
+
+function robotsPatternMatches(pattern: string, path: string): boolean {
+  const anchored = pattern.endsWith("$");
+  const body = anchored ? pattern.slice(0, -1) : pattern;
+  const regex = body
+    .split("*")
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+    .join(".*");
+  return new RegExp(`^${regex}${anchored ? "$" : ""}`).test(path);
+}
+
+/** The longest matching rule decides; on a tie, Allow wins. No match means allowed. */
+export function isPathAllowedByRobots(rules: RobotsRule[], path: string): boolean {
+  let best: RobotsRule | null = null;
+  for (const rule of rules) {
+    if (!robotsPatternMatches(rule.pattern, path)) continue;
+    if (
+      !best ||
+      rule.pattern.length > best.pattern.length ||
+      (rule.pattern.length === best.pattern.length && rule.allow)
+    ) {
+      best = rule;
+    }
+  }
+  return best ? best.allow : true;
+}
 
 export async function isAllowedByRobots(urlStr: string): Promise<boolean> {
   try {
     const url = new URL(urlStr);
     const origin = url.origin;
     const cached = robotsCache.get(origin);
-    let disallow: string[] = [];
+    let rules: RobotsRule[] = [];
 
     if (cached && Date.now() - cached.fetchedAt < 3600_000) {
-      disallow = cached.disallow;
+      rules = cached.rules;
     } else {
       const robotsUrl = `${origin}/robots.txt`;
       const res = await safeFetchText(robotsUrl, {
@@ -33,30 +99,15 @@ export async function isAllowedByRobots(urlStr: string): Promise<boolean> {
         maxBytes: 100_000,
         maxRedirects: 2,
       });
-      if (res.ok && res.text) {
-        let inWildcard = false;
-        for (const rawLine of res.text.split(/\r?\n/)) {
-          const line = rawLine.split("#")[0].trim();
-          if (!line) continue;
-          const lower = line.toLowerCase();
-          if (lower.startsWith("user-agent:")) {
-            const agent = line.slice(11).trim();
-            inWildcard = agent === "*";
-          } else if (inWildcard && lower.startsWith("disallow:")) {
-            const rule = line.slice(9).trim();
-            if (rule) disallow.push(rule);
-          }
-        }
-      }
+      if (res.ok && res.text) rules = parseRobotsRules(res.text);
       if (robotsCache.size >= MAX_ROBOTS_CACHE) {
         const firstKey = robotsCache.keys().next().value;
         if (firstKey) robotsCache.delete(firstKey);
       }
-      robotsCache.set(origin, { disallow, fetchedAt: Date.now() });
+      robotsCache.set(origin, { rules, fetchedAt: Date.now() });
     }
 
-    const path = url.pathname || "/";
-    return !disallow.some((rule) => rule === "/" || path.startsWith(rule));
+    return isPathAllowedByRobots(rules, `${url.pathname || "/"}${url.search}`);
   } catch {
     return true;
   }

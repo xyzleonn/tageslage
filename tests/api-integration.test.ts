@@ -386,3 +386,31 @@ describe("live bookmarks, notifications inbox & guest migration", () => {
     expect(n2.id).toBeGreaterThan(0);
   });
 });
+
+describe("push subscriptions", () => {
+  it("does not let another account take over a known endpoint without its keys", async () => {
+    vi.stubEnv("NEXT_PUBLIC_VAPID_PUBLIC_KEY", "test-public");
+    vi.stubEnv("VAPID_PRIVATE_KEY", "test-private");
+    const { POST: subscribe } = await import("../src/app/api/push/subscribe/route");
+    const endpoint = `https://fcm.googleapis.com/fcm/send/takeover-${Date.now()}`;
+    const keys = { p256dh: "A".repeat(87), auth: "B".repeat(22) };
+
+    await newTokenUser("10.0.0.61");
+    expect((await subscribe(call("/api/push/subscribe", "POST", { endpoint, keys }))).status).toBe(200);
+
+    jar.clear();
+    await newTokenUser("10.0.0.62");
+    const stolen = await subscribe(
+      call("/api/push/subscribe", "POST", {
+        endpoint,
+        keys: { p256dh: "C".repeat(87), auth: "D".repeat(22) },
+      }),
+    );
+    expect(stolen.status).toBe(409);
+
+    // The same browser (same keys) may move to the new account, e.g. after re-login.
+    const moved = await subscribe(call("/api/push/subscribe", "POST", { endpoint, keys }));
+    expect(moved.status).toBe(200);
+    vi.unstubAllEnvs();
+  });
+});
