@@ -246,6 +246,8 @@ function completeLiveSentence(sentence: string): boolean {
   return /[.!][”"»“’')\]]*$/.test(sentence) && !LIVE_BOILERPLATE_RE.test(sentence);
 }
 
+const TEASER_WORD_LIMIT = 75;
+
 /** Show bounded source excerpts, not a reconstruction of the entire article. */
 export function buildLiveArticleDetail(
   article: { title: string; content: string; summarySnippet: string },
@@ -255,7 +257,9 @@ export function buildLiveArticleDetail(
   const content = cleanExtractiveNoise(article.content) || snippet;
   const fullText = content !== snippet && countWords(content) > countWords(snippet) + 35;
   const availableWords = countWords(content);
-  const wordLimit = fullText ? Math.min(130, Math.floor(availableWords / 3)) : 35;
+  // Without full text only the publisher's own teaser is available; show all of it
+  // (up to ~480 characters at ingest) instead of cutting it to two sentences.
+  const wordLimit = fullText ? Math.min(130, Math.floor(availableWords / 3)) : TEASER_WORD_LIMIT;
   const excerpts: string[] = [];
   const sentencePositions = new Map(
     splitGermanSentences(content).map((text, index) => [text, index]),
@@ -266,7 +270,7 @@ export function buildLiveArticleDetail(
   // Allow more distinct details than the briefing summarizer, while limiting
   // the total copied text. Keep the chosen excerpts in source order.
   for (const sentence of extractTopSentences([content], article.title, 14)) {
-    if (excerpts.length >= (fullText ? 7 : 2)) break;
+    if (excerpts.length >= (fullText ? 7 : 4)) break;
     if (
       !completeLiveSentence(sentence) ||
       isRepeatedText(sentence, article.title) ||
@@ -286,7 +290,8 @@ export function buildLiveArticleDetail(
   const fallbackWords = snippet.split(/\s+/).filter(Boolean);
   const teaser = excerpts.length === 0 && snippet &&
     !LIVE_BOILERPLATE_RE.test(snippet) && !isRepeatedText(snippet, article.title)
-    ? fallbackWords.slice(0, 30).join(" ") + (fallbackWords.length > 30 ? " …" : "")
+    ? fallbackWords.slice(0, TEASER_WORD_LIMIT).join(" ") +
+      (fallbackWords.length > TEASER_WORD_LIMIT ? " …" : "")
     : "";
   const relatedExcerpts = new Map<number, string>();
   const shown = [article.title, ...excerpts, teaser];
