@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { getBriefingStats, getLiveFeedStats } from "@/lib/feed-stats";
+import { feedViewHref, type FeedView } from "@/lib/feed-view";
 import { matchesUserInterest } from "@/lib/pipeline/classify";
 import { cn } from "@/lib/utils";
 
@@ -66,6 +67,7 @@ interface HeuteFeedProps {
   morningTime: string;
   eveningTime: string;
   briefingDateLabel?: string | null;
+  initialView?: FeedView;
   isFallbackDate?: boolean;
   liveItems: LiveNewsCard[];
   morningBriefing: {
@@ -92,6 +94,7 @@ export function HeuteFeed({
   morningTime,
   eveningTime,
   briefingDateLabel = null,
+  initialView = "live",
   isFallbackDate = false,
   liveItems,
   morningBriefing,
@@ -103,7 +106,18 @@ export function HeuteFeed({
   const catScrollRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
-  const [view, setView] = useState<"live" | "morning" | "evening">("live");
+  const [view, setViewState] = useState<FeedView>(initialView);
+
+  // Mirror the tab in the URL (replace, not push) so that returning from an
+  // article — e.g. via the iOS back swipe — lands in the same briefing.
+  const setView = (next: FeedView) => {
+    setViewState(next);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      feedViewHref(next, window.location.pathname, window.location.search),
+    );
+  };
   const [selectedCategory, setSelectedCategory] = useState<string>("alle");
   const [visitorTopics, setVisitorTopics] = useState<
     Array<{ slug: string; name: string }>
