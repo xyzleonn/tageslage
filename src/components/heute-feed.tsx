@@ -13,7 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { getBriefingStats, getLiveFeedStats } from "@/lib/feed-stats";
-import { feedHref, type FeedView } from "@/lib/feed-view";
+import { ALL_CATEGORIES, feedHref, type FeedView } from "@/lib/feed-view";
 import { matchesUserInterest } from "@/lib/pipeline/classify";
 import { cn } from "@/lib/utils";
 
@@ -96,7 +96,7 @@ export function HeuteFeed({
   eveningTime,
   briefingDateLabel = null,
   initialView = "live",
-  initialCategory = "alle",
+  initialCategory = ALL_CATEGORIES,
   isFallbackDate = false,
   liveItems,
   morningBriefing,
@@ -108,9 +108,23 @@ export function HeuteFeed({
   const catScrollRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
+  const [prevInitialView, setPrevInitialView] = useState<FeedView>(initialView);
+  const [prevInitialCategory, setPrevInitialCategory] =
+    useState<string>(initialCategory);
   const [view, setViewState] = useState<FeedView>(initialView);
   const [selectedCategory, setSelectedCategoryState] =
     useState<string>(initialCategory);
+
+  // Sync local state when navigation changes the URL-derived initial props.
+  // Adjusting state during render avoids extra effect commits and lint errors.
+  if (initialView !== prevInitialView) {
+    setPrevInitialView(initialView);
+    setViewState(initialView);
+  }
+  if (initialCategory !== prevInitialCategory) {
+    setPrevInitialCategory(initialCategory);
+    setSelectedCategoryState(initialCategory);
+  }
 
   // Mirror tab and category in the URL (replace, not push) so that returning
   // from an article — e.g. via the iOS back swipe — lands in the same place.

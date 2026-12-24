@@ -15,7 +15,11 @@ import { AppShell } from "@/components/app-shell";
 import { ArticleActions } from "@/components/article-actions";
 import { ArticleImage } from "@/components/article-image";
 import { KeyFigures } from "@/components/key-figures";
-import { feedViewForEdition, feedViewHref } from "@/lib/feed-view";
+import {
+  feedHref,
+  feedViewForEdition,
+  parseFeedCategory,
+} from "@/lib/feed-view";
 import { ensureArticleImage } from "@/lib/pipeline/images";
 import { requireShellContext } from "@/lib/queries/shell";
 import { formatGermanShortDateTime } from "@/lib/timezone";
@@ -24,11 +28,13 @@ export const dynamic = "force-dynamic";
 
 export default async function ArticleDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const shell = await requireShellContext();
-  const { slug } = await params;
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
 
   const [article] = await db
     .select()
@@ -76,7 +82,10 @@ export default async function ArticleDetailPage({
       : Promise.resolve([]),
   ]);
 
-  const backHref = feedViewHref(feedViewForEdition(briefingRows[0]?.edition));
+  const backHref = feedHref({
+    view: feedViewForEdition(briefingRows[0]?.edition),
+    category: parseFeedCategory(query.kategorie),
+  });
 
   const bookmarkRow = bookmarkRows[0] ?? null;
 
