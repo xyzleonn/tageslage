@@ -57,8 +57,9 @@ Die Zeitzone ist `Europe/Berlin`, Sommer- und Winterzeit sind eingerechnet. Ohne
 - **Recherche-Pipeline:** RSS-Discovery (Tagesschau, Deutschlandfunk, WDR, Bundestag, Heise, Golem, ComputerBase, OpenAI, DeepMind, GitHub, NVIDIA, Steam und weitere), optionale Firecrawl-Extraktion, URL-Normalisierung, Clustering ähnlicher Meldungen und verifizierte Quellenlinks.
 - **Themen-Monitoring:** Beobachtungsaufträge in natürlicher Sprache mit Änderungs-Timeline. Neue Nutzer und Gäste starten ohne vorgegebene Themen und können eigene anlegen.
 - **Provider-agnostische KI:** Google Gemini, OpenAI, NVIDIA NIM, OpenAI-kompatible Endpunkte und lokales Ollama. Recherche, Klassifikation, Synthese und Verifikation lassen sich getrennt konfigurieren, mit Fallback-Routing und Tageslimits.
-- **PWA für iPhone und Desktop:** Safe-Area-Support, Bottom-Navigation, Offline-Seite und Web Push (VAPID).
-- **Archiv, Entdecken, Lesezeichen:** durchsuchbares Archiv der Briefings, Suche über alle Meldungen mit Filtern nach Kategorie und Quelle, gespeicherte Meldungen als Lesezeichen.
+- **PWA für iPhone und Desktop:** Safe-Area-Support, Bottom-Navigation, Offline-Seite und Web Push (VAPID, zuverlässig aktivier- und testbar).
+- **Postfach, Archiv, Entdecken & Lesezeichen:** Postfach (Inbox), durchsuchbares Archiv der Briefings, Suche über alle Meldungen mit Filtern nach Kategorie und Quelle, Live-Lesezeichen sowie Story-Clustering.
+- **Kennzahlen & Kontext:** Kennzahlen-Block mit einfachem Balkendiagramm (ohne API-Key), kontextbezogene Statistiken im Feed sowie Quellenbilder und erweiterter belegter Kontext auf Artikelseiten.
 
 ### Sicherheit und Betrieb
 

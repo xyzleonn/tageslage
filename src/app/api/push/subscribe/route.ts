@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { pushSubscriptions, userPreferences } from "@/db/schema";
 import { apiRoute, jsonError } from "@/lib/api/route";
-import { assertSafeExternalUrl } from "@/lib/security/ssrf";
+import { isBrowserPushEndpoint } from "@/lib/push/endpoint";
+import { isWebPushConfigured } from "@/lib/push/webpush";
 
 const SubSchema = z.object({
-  endpoint: z.string().url(),
+  endpoint: z.string().max(2048),
   keys: z.object({
-    p256dh: z.string().min(1),
-    auth: z.string().min(1),
+    p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
+    auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
   }),
 });
 
@@ -21,15 +22,13 @@ export const POST = apiRoute(
     const parsed = SubSchema.safeParse(body);
     if (!parsed.success) return jsonError("Ungültige Push-Daten.", 400);
 
-    try {
-      const endpoint = await assertSafeExternalUrl(parsed.data.endpoint);
-      if (endpoint.protocol !== "https:") throw new Error("https required");
-    } catch {
+    if (!isWebPushConfigured()) return jsonError("Web Push ist nicht konfiguriert.", 503);
+    if (!isBrowserPushEndpoint(parsed.data.endpoint)) {
       return jsonError("Ungültiger Push-Endpunkt.", 400);
     }
 
     const userAgent = request.headers.get("user-agent")?.slice(0, 200) || null;
-    await db
+    const saved = await db
       .insert(pushSubscriptions)
       .values({
         userId: user.id,
@@ -46,7 +45,22 @@ export const POST = apiRoute(
           auth: parsed.data.keys.auth,
           userAgent,
         },
-      });
+        // An endpoint that already belongs to another account may only move when
+        // the request carries the same browser keys. The auth secret never leaves
+        // the browser, so knowing the endpoint URL alone is not enough to take it over.
+        setWhere: or(
+          eq(pushSubscriptions.userId, user.id),
+          and(
+            eq(pushSubscriptions.p256dh, parsed.data.keys.p256dh),
+            eq(pushSubscriptions.auth, parsed.data.keys.auth),
+          ),
+        ),
+      })
+      .returning({ id: pushSubscriptions.id });
+
+    if (saved.length === 0) {
+      return jsonError("Dieser Push-Endpunkt gehört zu einem anderen Konto.", 409);
+    }
 
     await db
       .update(userPreferences)

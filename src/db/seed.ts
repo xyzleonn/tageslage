@@ -15,6 +15,9 @@ import {
 } from "./schema";
 import { getBerlinDateKey } from "@/lib/timezone";
 
+const OLD_BUNDESTAG_FEED = "https://www.bundestag.de/static/appdata/includes/rss/aktuelle_meldungen.rss";
+const BUNDESTAG_FEED = "https://www.bundestag.de/static/appdata/includes/rss/aktuellethemen.rss";
+
 export const DEFAULT_CATEGORIES = [
   {
     slug: "ki-chatgpt",
@@ -98,8 +101,7 @@ export const DEFAULT_SOURCES = [
   {
     name: "Deutscher Bundestag",
     url: "https://www.bundestag.de",
-    feedUrl:
-      "https://www.bundestag.de/static/appdata/includes/rss/aktuelle_meldungen.rss",
+    feedUrl: BUNDESTAG_FEED,
     categorySlug: "politik-weltgeschehen",
     sourceType: "official",
     credibilityScore: 99,
@@ -222,6 +224,7 @@ export async function seedSourcesIfEmpty(): Promise<void> {
   const [legacyCheck] = await db
     .select({
       hasBrokenFeed: sql<boolean>`EXISTS (SELECT 1 FROM sources WHERE feed_url IN ('https://www.bundesverfassungsgericht.de/SiteGlobals/Functions/RSSFeed/DE/RSSNewsfeed/RSSNewsfeed.xml', 'https://www.deutschlandfunkkultur.de/aktuell-100.rss'))`,
+      needsBundestagFeedUpdate: sql<boolean>`EXISTS (SELECT 1 FROM sources WHERE feed_url = ${OLD_BUNDESTAG_FEED}) AND NOT EXISTS (SELECT 1 FROM sources WHERE feed_url = ${BUNDESTAG_FEED})`,
       hasLegacyNrw: sql<boolean>`EXISTS (SELECT 1 FROM interests WHERE slug = 'deutschland-nrw') OR EXISTS (SELECT 1 FROM sources WHERE category_slug = 'deutschland-nrw') OR EXISTS (SELECT 1 FROM generated_articles WHERE category_slug = 'deutschland-nrw') OR EXISTS (SELECT 1 FROM monitoring_topics WHERE slug = 'ip-adressspeicherung-in-deutschland' AND is_default = true)`,
     })
     .from(sources)
@@ -261,6 +264,25 @@ export async function seedSourcesIfEmpty(): Promise<void> {
           ),
         ),
     ]);
+  }
+
+  if (legacyCheck?.needsBundestagFeedUpdate) {
+    // Keep the source ID and article history. Do not merge two existing sources
+    // or overwrite an independently configured replacement.
+    await db
+      .update(sources)
+      .set({
+        feedUrl: BUNDESTAG_FEED,
+        etag: null,
+        lastModified: null,
+        lastFetchedAt: null,
+        lastError: null,
+        errorCount: 0,
+      })
+      .where(and(
+        eq(sources.feedUrl, OLD_BUNDESTAG_FEED),
+        sql`NOT EXISTS (SELECT 1 FROM sources AS replacement WHERE replacement.feed_url = ${BUNDESTAG_FEED})`,
+      ));
   }
 
   if (legacyCheck?.hasLegacyNrw) {

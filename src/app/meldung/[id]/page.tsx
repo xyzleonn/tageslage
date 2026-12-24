@@ -11,7 +11,7 @@ import { ArticleImage } from "@/components/article-image";
 import { KeyFigures } from "@/components/key-figures";
 import { classifyArticleCategory } from "@/lib/pipeline/classify";
 import { jaccardSimilarity, tokenizeText } from "@/lib/pipeline/clustering";
-import { buildExtractiveArticle } from "@/lib/pipeline/extractive";
+import { buildLiveArticleDetail } from "@/lib/pipeline/extractive";
 import { extractArticleWithImage } from "@/lib/pipeline/firecrawl";
 import { getShellContext } from "@/lib/queries/shell";
 import { formatGermanShortDateTime } from "@/lib/timezone";
@@ -79,6 +79,7 @@ export default async function MeldungDetailPage({
           title: rawArticles.title,
           publishedAt: rawArticles.publishedAt,
           fetchedAt: rawArticles.fetchedAt,
+          summarySnippet: rawArticles.summarySnippet,
           sourceName: sources.name,
         })
         .from(rawArticles)
@@ -120,19 +121,9 @@ export default async function MeldungDetailPage({
   }));
 
   const publisher = row.sourceName || "Originalquelle";
-  const extractive = buildExtractiveArticle(
-    [
-      {
-        title: row.title,
-        publisher,
-        content: fullContent || row.summarySnippet || row.title,
-        url: row.canonicalUrl,
-      },
-    ],
-    categoryName,
-  );
+  const publishedAt = row.publishedAt ?? row.fetchedAt;
 
-  // Find independent publishers covering the same event (F3)
+  // Surface related coverage without claiming that the reports are independent.
   const rowTokens = tokenizeText(row.title);
   const seenPublishers = new Set([publisher.toLowerCase()]);
   const relatedSources: Array<{
@@ -140,31 +131,36 @@ export default async function MeldungDetailPage({
     title: string;
     sourceName: string;
     publishedLabel: string;
+    summarySnippet: string;
   }> = [];
   if (rowTokens.size >= 3) {
     for (const candidate of recentRawRows) {
       const pub = candidate.sourceName || "Quelle";
       if (seenPublishers.has(pub.toLowerCase())) continue;
       const sim = jaccardSimilarity(rowTokens, tokenizeText(candidate.title));
-      if (sim >= 0.42) {
+      const candidateDate = candidate.publishedAt ?? candidate.fetchedAt;
+      if (sim >= 0.42 && Math.abs(candidateDate.getTime() - publishedAt.getTime()) <= 48 * 3_600_000) {
         seenPublishers.add(pub.toLowerCase());
         relatedSources.push({
           id: candidate.id,
           title: candidate.title,
           sourceName: pub,
-          publishedLabel: formatGermanShortDateTime(
-            candidate.publishedAt ?? candidate.fetchedAt,
-          ),
+          publishedLabel: formatGermanShortDateTime(candidateDate),
+          // Use excerpts only for particularly close headline matches.
+          summarySnippet: sim >= 0.5 ? candidate.summarySnippet : "",
         });
         if (relatedSources.length >= 4) break;
       }
     }
   }
 
-  const readingMinutes = estimateReadingTimeMinutes(
-    `${extractive.summary} ${extractive.background}`,
+  const detail = buildLiveArticleDetail(
+    { title: row.title, content: fullContent, summarySnippet: row.summarySnippet },
+    relatedSources,
   );
-  const publishedAt = row.publishedAt ?? row.fetchedAt;
+  const readingMinutes = estimateReadingTimeMinutes(
+    [detail.summary, ...detail.context, ...detail.relatedExcerpts.values()].join(" "),
+  );
 
   return (
     <AppShell
@@ -197,7 +193,7 @@ export default async function MeldungDetailPage({
                 key: `live-${row.id}`,
                 href: `/meldung/${row.id}`,
                 headline: row.title,
-                summary: extractive.summary,
+                summary: row.summarySnippet || detail.summary,
                 categorySlug: classifiedSlug,
                 categoryName,
                 readingTimeMinutes: readingMinutes,
@@ -233,38 +229,43 @@ export default async function MeldungDetailPage({
           </div>
 
           <h1 className="font-editorial text-3xl font-medium leading-[1.18] tracking-tight sm:text-4xl">
-            {extractive.headline}
+            {row.title}
           </h1>
 
-          {/* Compact Summary Highlight */}
-          <div className="border-l-2 border-[var(--text-primary)] pl-4 py-1">
-            <p className="text-base leading-relaxed text-[var(--text-primary)]">
-              {extractive.summary}
-            </p>
-          </div>
+          {detail.summary && (
+            <div className="border-l-2 border-[var(--text-primary)] pl-4 py-1">
+              <p className="text-base leading-relaxed text-[var(--text-primary)]">
+                {detail.summary}
+              </p>
+            </div>
+          )}
         </header>
 
         <ArticleImage src={imageUrl} publisher={publisher} alt={row.title} />
 
         <KeyFigures text={`${row.title}. ${fullContent || row.summarySnippet}`} />
 
-        {/* Extracted Background / Key Points (only when real additional text exists) */}
-        {extractive.background.trim().length > 0 && (
+        {detail.context.length > 0 && (
           <section className="space-y-2.5">
             <h2 className="text-xs font-medium text-[var(--text-muted)]">
-              Zusammenfassung & Kernaussagen
+              Weitere Details aus der Quelle
             </h2>
-            <p className="text-[15px] leading-[1.7] text-[var(--text-secondary)]">
-              {extractive.background}
-            </p>
+            <ul className="list-disc space-y-2 pl-5 text-[15px] leading-[1.7] text-[var(--text-secondary)]">
+              {detail.context.map((point) => <li key={point}>{point}</li>)}
+            </ul>
           </section>
         )}
+        {detail.limitedSource && (
+          <p className="text-sm text-[var(--text-secondary)]">
+            Hier sind nur kurze Quellenauszüge verfügbar. Mehr Kontext findest du im Original.
+          </p>
+        )}
 
-        {/* Related Independent Sources Covering the Same Story */}
+        {/* Related coverage */}
         {relatedSources.length > 0 && (
           <section className="space-y-3 border-t border-[var(--border-hairline)] pt-6">
             <h2 className="text-xs font-medium text-[var(--text-muted)]">
-              Weitere Quellen zu diesem Thema ({relatedSources.length})
+              Ähnliche Berichte ({relatedSources.length})
             </h2>
             <div className="divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
               {relatedSources.map((src) => (
@@ -282,6 +283,11 @@ export default async function MeldungDetailPage({
                   <p className="mt-1 text-sm text-[var(--text-secondary)]">
                     {src.title}
                   </p>
+                  {detail.relatedExcerpts.has(src.id) && (
+                    <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">
+                      {detail.relatedExcerpts.get(src.id)}
+                    </p>
+                  )}
                 </Link>
               ))}
             </div>
@@ -317,7 +323,7 @@ export default async function MeldungDetailPage({
             <ExternalLink className="mt-1 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
           </a>
           <p className="text-xs text-[var(--text-muted)]">
-            Alle Aussagen stammen direkt aus dem Originalartikel ohne KI-Erfindungen.
+            Die Auszüge stammen von den jeweils genannten Quellen und ersetzen nicht den Originalartikel.
           </p>
         </section>
       </article>
