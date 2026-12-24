@@ -12,6 +12,8 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
+import { getBriefingStats, getLiveFeedStats } from "@/lib/feed-stats";
+import { ALL_CATEGORIES, feedHref, type FeedView } from "@/lib/feed-view";
 import { matchesUserInterest } from "@/lib/pipeline/classify";
 import { cn } from "@/lib/utils";
 
@@ -65,6 +67,8 @@ interface HeuteFeedProps {
   morningTime: string;
   eveningTime: string;
   briefingDateLabel?: string | null;
+  initialView?: FeedView;
+  initialCategory?: string;
   isFallbackDate?: boolean;
   liveItems: LiveNewsCard[];
   morningBriefing: {
@@ -91,6 +95,8 @@ export function HeuteFeed({
   morningTime,
   eveningTime,
   briefingDateLabel = null,
+  initialView = "live",
+  initialCategory = ALL_CATEGORIES,
   isFallbackDate = false,
   liveItems,
   morningBriefing,
@@ -102,8 +108,41 @@ export function HeuteFeed({
   const catScrollRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
-  const [view, setView] = useState<"live" | "morning" | "evening">("live");
-  const [selectedCategory, setSelectedCategory] = useState<string>("alle");
+  const [prevInitialView, setPrevInitialView] = useState<FeedView>(initialView);
+  const [prevInitialCategory, setPrevInitialCategory] =
+    useState<string>(initialCategory);
+  const [view, setViewState] = useState<FeedView>(initialView);
+  const [selectedCategory, setSelectedCategoryState] =
+    useState<string>(initialCategory);
+
+  // Sync local state when navigation changes the URL-derived initial props.
+  // Adjusting state during render avoids extra effect commits and lint errors.
+  if (initialView !== prevInitialView) {
+    setPrevInitialView(initialView);
+    setViewState(initialView);
+  }
+  if (initialCategory !== prevInitialCategory) {
+    setPrevInitialCategory(initialCategory);
+    setSelectedCategoryState(initialCategory);
+  }
+
+  // Mirror tab and category in the URL (replace, not push) so that returning
+  // from an article — e.g. via the iOS back swipe — lands in the same place.
+  const syncUrl = (update: { view?: FeedView; category?: string }) => {
+    window.history.replaceState(
+      window.history.state,
+      "",
+      feedHref(update, window.location.pathname, window.location.search),
+    );
+  };
+  const setView = (next: FeedView) => {
+    setViewState(next);
+    syncUrl({ view: next });
+  };
+  const setSelectedCategory = (next: string) => {
+    setSelectedCategoryState(next);
+    syncUrl({ category: next });
+  };
   const [visitorTopics, setVisitorTopics] = useState<
     Array<{ slug: string; name: string }>
   >([]);
@@ -207,10 +246,12 @@ export function HeuteFeed({
     visitorTopics,
   ]);
 
-  const readCount = articles.filter((a) => a.isRead).length;
-  const totalCount = articles.length;
-  const progressPct =
-    totalCount > 0 ? Math.round((readCount / totalCount) * 100) : 0;
+  const liveStats = useMemo(
+    () => getLiveFeedStats(filteredLiveItems),
+    [filteredLiveItems],
+  );
+  const { readCount, totalCount, updateCount, progressPct } =
+    getBriefingStats(filteredArticles);
 
   const featured = filteredArticles[0] ?? null;
   const remaining = filteredArticles.slice(1);
@@ -317,32 +358,48 @@ export function HeuteFeed({
         {/* Sub-bar: Status / Progress + Refresh */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           {view === "live" ? (
-            <p className="text-xs text-[var(--text-secondary)]">
+            <p role="status" className="text-xs text-[var(--text-secondary)]">
               <span className="tabular-nums font-medium text-[var(--text-primary)]">
-                {filteredLiveItems.length} Quellenmeldungen
-              </span>{" "}
-              · Alle 15 Min. aktualisiert
-            </p>
-          ) : (
-            <div className="flex flex-1 items-center gap-3">
-              <div
-                role="progressbar"
-                aria-label="Lesefortschritt im Briefing"
-                aria-valuemin={0}
-                aria-valuemax={totalCount}
-                aria-valuenow={readCount}
-                className="h-1.5 w-36 overflow-hidden rounded-full bg-[var(--bg-subtle)]"
-              >
-                <div
-                  className="h-full bg-[var(--accent-ink)] transition-all duration-300"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
-              <span className="tabular-nums text-xs text-[var(--text-secondary)]">
-                {readCount} von {totalCount} gelesen
+                {liveStats.itemCount} {liveStats.itemCount === 1 ? "Meldung" : "Meldungen"}
               </span>
+              {liveStats.sourceCount > 0 && (
+                <span className="tabular-nums">
+                  {" "}· {liveStats.sourceCount} {liveStats.sourceCount === 1 ? "Quelle" : "Quellen"}
+                </span>
+              )}
+              {liveStats.latestPublishedLabel && (
+                <span className="tabular-nums">
+                  {" "}· Zuletzt erschienen: {liveStats.latestPublishedLabel}
+                </span>
+              )}
+            </p>
+          ) : activeBriefing ? (
+            <div className="flex flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+              {!isGuest && totalCount > 0 && (
+                <div
+                  role="progressbar"
+                  aria-label="Lesefortschritt für angezeigte Meldungen"
+                  aria-valuemin={0}
+                  aria-valuemax={totalCount}
+                  aria-valuenow={readCount}
+                  className="h-1.5 w-28 overflow-hidden rounded-full bg-[var(--bg-subtle)]"
+                >
+                  <div
+                    className="h-full bg-[var(--accent-ink)] transition-all duration-300"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              )}
+              <p role="status" className="tabular-nums text-xs text-[var(--text-secondary)]">
+                {isGuest || totalCount === 0
+                  ? `${totalCount} ${totalCount === 1 ? "Meldung" : "Meldungen"}`
+                  : `${readCount} von ${totalCount} gelesen`}
+                {updateCount > 0 && (
+                  <span>{" "}· {updateCount} {updateCount === 1 ? "Update" : "Updates"}</span>
+                )}
+              </p>
             </div>
-          )}
+          ) : null}
 
           <button
             type="button"

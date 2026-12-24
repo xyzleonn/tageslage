@@ -1,6 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { pushSubscriptions } from "@/db/schema";
+import { isBrowserPushEndpoint } from "@/lib/push/endpoint";
 
 export function isWebPushConfigured(): boolean {
   return Boolean(
@@ -11,35 +12,44 @@ export function isWebPushConfigured(): boolean {
 export async function sendPushToUser(
   userId: number,
   payload: { title: string; body: string; url: string },
+  options?: { endpoint: string; ttl?: number },
 ): Promise<{ sent: number; failed: number }> {
   if (!isWebPushConfigured()) {
     return { sent: 0, failed: 0 };
   }
 
-  const webpush = (await import("web-push")).default;
+  const { sendNotification } = await import("web-push");
 
-  webpush.setVapidDetails(
-    process.env.VAPID_SUBJECT || "mailto:admin@tageslage.local",
-    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!,
-    process.env.VAPID_PRIVATE_KEY!,
-  );
+  const vapidDetails = {
+    subject: process.env.VAPID_SUBJECT || "mailto:admin@tageslage.local",
+    publicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!,
+    privateKey: process.env.VAPID_PRIVATE_KEY!,
+  };
 
   const subs = await db
     .select()
     .from(pushSubscriptions)
-    .where(eq(pushSubscriptions.userId, userId));
+    .where(and(
+      eq(pushSubscriptions.userId, userId),
+      options ? eq(pushSubscriptions.endpoint, options.endpoint) : undefined,
+    ));
 
   let sent = 0;
   let failed = 0;
 
   for (const sub of subs) {
+    if (!isBrowserPushEndpoint(sub.endpoint)) {
+      failed += 1;
+      continue;
+    }
     try {
-      await webpush.sendNotification(
+      await sendNotification(
         {
           endpoint: sub.endpoint,
           keys: { p256dh: sub.p256dh, auth: sub.auth },
         },
         JSON.stringify(payload),
+        { vapidDetails, TTL: options?.ttl ?? 21600, timeout: 5000 },
       );
       sent += 1;
     } catch (err: unknown) {

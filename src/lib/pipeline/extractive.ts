@@ -219,3 +219,102 @@ export function buildExtractiveArticle(
     remainingUncertainties,
   };
 }
+
+export interface LiveArticleSource {
+  id: number;
+  title: string;
+  summarySnippet: string;
+}
+
+const LIVE_BOILERPLATE_RE =
+  /(?:^|\b)(?:jetzt abonnieren|bereits abonnent|weiterlesen mit|alle rechte vorbehalten|datenschutzeinstellungen|nur für abonnenten|newsletter abonnieren)\b/i;
+
+function countWords(text: string): number {
+  return text.split(/\s+/).filter(Boolean).length;
+}
+
+function isRepeatedText(candidate: string, previous: string): boolean {
+  const tokens = tokenizeText(candidate);
+  const old = tokenizeText(previous);
+  if (!tokens.size || !old.size) return false;
+  let common = 0;
+  for (const token of tokens) if (old.has(token)) common++;
+  return common / tokens.size >= 0.8;
+}
+
+function completeLiveSentence(sentence: string): boolean {
+  return /[.!][”"»“’')\]]*$/.test(sentence) && !LIVE_BOILERPLATE_RE.test(sentence);
+}
+
+const TEASER_WORD_LIMIT = 75;
+
+/** Show bounded source excerpts, not a reconstruction of the entire article. */
+export function buildLiveArticleDetail(
+  article: { title: string; content: string; summarySnippet: string },
+  related: LiveArticleSource[],
+) {
+  const snippet = cleanExtractiveNoise(article.summarySnippet);
+  const content = cleanExtractiveNoise(article.content) || snippet;
+  const fullText = content !== snippet && countWords(content) > countWords(snippet) + 35;
+  const availableWords = countWords(content);
+  // Without full text only the publisher's own teaser is available; show all of it
+  // (up to ~480 characters at ingest) instead of cutting it to two sentences.
+  const wordLimit = fullText ? Math.min(130, Math.floor(availableWords / 3)) : TEASER_WORD_LIMIT;
+  const excerpts: string[] = [];
+  const sentencePositions = new Map(
+    splitGermanSentences(content).map((text, index) => [text, index]),
+  );
+  let lastPosition = -2;
+  let words = 0;
+
+  // Allow more distinct details than the briefing summarizer, while limiting
+  // the total copied text. Keep the chosen excerpts in source order.
+  for (const sentence of extractTopSentences([content], article.title, 14)) {
+    if (excerpts.length >= (fullText ? 7 : 4)) break;
+    if (
+      !completeLiveSentence(sentence) ||
+      isRepeatedText(sentence, article.title) ||
+      excerpts.some((previous) => isRepeatedText(sentence, previous))
+    ) continue;
+    const length = countWords(sentence);
+    const position = sentencePositions.get(sentence) ?? -1;
+    if (length > 25 || words + length > wordLimit) continue;
+    if (fullText && excerpts.length >= 2 && position === lastPosition + 1) continue;
+    words += length;
+    excerpts.push(sentence);
+    lastPosition = position;
+  }
+
+  // A legacy RSS teaser may be a fragment or have no final punctuation.
+  // Show it as a bounded teaser, not as invented background.
+  const fallbackWords = snippet.split(/\s+/).filter(Boolean);
+  const teaser = excerpts.length === 0 && snippet &&
+    !LIVE_BOILERPLATE_RE.test(snippet) && !isRepeatedText(snippet, article.title)
+    ? fallbackWords.slice(0, TEASER_WORD_LIMIT).join(" ") +
+      (fallbackWords.length > TEASER_WORD_LIMIT ? " …" : "")
+    : "";
+  const relatedExcerpts = new Map<number, string>();
+  const shown = [article.title, ...excerpts, teaser];
+
+  // Related headlines are only a cue for additional coverage, not confirmation.
+  // Show one small, non-redundant excerpt from each close match.
+  for (const source of related) {
+    const excerpt = extractTopSentences([source.summarySnippet], source.title, 4)
+      .find((sentence) =>
+        completeLiveSentence(sentence) &&
+        countWords(sentence) <= 25 &&
+        !isRepeatedText(sentence, source.title) &&
+        !shown.some((previous) => isRepeatedText(sentence, previous)),
+      );
+    if (!excerpt) continue;
+    relatedExcerpts.set(source.id, excerpt);
+    shown.push(excerpt);
+  }
+
+  return {
+    summary: excerpts.slice(0, 2).join(" ") || teaser,
+    context: excerpts.slice(2),
+    relatedExcerpts,
+    limitedSource: !fullText || excerpts.length < 3,
+  };
+}
