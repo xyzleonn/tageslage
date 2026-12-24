@@ -48,6 +48,16 @@ Einmalig einrichten:
 
 Ablauf bei jeder Änderung: erst Staging deployen und smoken, dann `pnpm deploy:vinext` für Produktion. Der Staging-Cron läuft wie in Produktion alle 15 Minuten, daher bei Bedarf KI-Schlüssel weglassen (Zero-AI-Modus).
 
+### Web Push prüfen
+Staging und Produktion verwenden getrennte VAPID-Schlüsselpaare; den privaten
+Schlüssel nur als Worker-Secret setzen. Als angemeldeter Testnutzer in **Einstellungen
+→ Darstellung & Push** erst Push aktivieren und dann **Test-Push senden** wählen.
+Für den Hintergrundtest das Gerät unmittelbar danach auf den Home-Bildschirm
+wechseln. Die Erfolgsmeldung der App bestätigt nur die Annahme durch den Push-Dienst,
+nicht die Anzeige auf dem Gerät. Auf iOS muss die Web-App zum Home-Bildschirm
+hinzugefügt und von dort gestartet werden.
+
+
 ## Rollback
 
 - **Code:** Vorherigen Commit auschecken, `pnpm build:vinext && pnpm deploy:vinext`. Cloudflare hält außerdem frühere Versionen vor, die im Dashboard unter *Workers → Deployments* mit einem Klick zurückgesetzt werden können.

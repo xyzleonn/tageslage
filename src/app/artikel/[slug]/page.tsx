@@ -6,6 +6,7 @@ import { db } from "@/db";
 import {
   articleRevisions,
   bookmarks,
+  briefings,
   generatedArticles,
   rawArticles,
   sourceCitations,
@@ -14,6 +15,11 @@ import { AppShell } from "@/components/app-shell";
 import { ArticleActions } from "@/components/article-actions";
 import { ArticleImage } from "@/components/article-image";
 import { KeyFigures } from "@/components/key-figures";
+import {
+  feedHref,
+  feedViewForEdition,
+  parseFeedCategory,
+} from "@/lib/feed-view";
 import { ensureArticleImage } from "@/lib/pipeline/images";
 import { requireShellContext } from "@/lib/queries/shell";
 import { formatGermanShortDateTime } from "@/lib/timezone";
@@ -22,11 +28,13 @@ export const dynamic = "force-dynamic";
 
 export default async function ArticleDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const shell = await requireShellContext();
-  const { slug } = await params;
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
 
   const [article] = await db
     .select()
@@ -43,7 +51,7 @@ export default async function ArticleDetailPage({
     notFound();
   }
 
-  const [citations, revisions, bookmarkRows] = await Promise.all([
+  const [citations, revisions, bookmarkRows, briefingRows] = await Promise.all([
     db
       .select()
       .from(sourceCitations)
@@ -65,7 +73,19 @@ export default async function ArticleDetailPage({
           )
           .limit(1)
       : Promise.resolve([]),
+    article.briefingId
+      ? db
+          .select({ edition: briefings.edition })
+          .from(briefings)
+          .where(eq(briefings.id, article.briefingId))
+          .limit(1)
+      : Promise.resolve([]),
   ]);
+
+  const backHref = feedHref({
+    view: feedViewForEdition(briefingRows[0]?.edition),
+    category: parseFeedCategory(query.kategorie),
+  });
 
   const bookmarkRow = bookmarkRows[0] ?? null;
 
@@ -105,7 +125,7 @@ export default async function ArticleDetailPage({
         {/* Top Navigation Row */}
         <div className="flex items-center justify-between gap-4 border-b border-[var(--border-hairline)] pb-4">
           <Link
-            href="/"
+            href={backHref}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

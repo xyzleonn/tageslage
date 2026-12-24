@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { rawArticles, sources } from "@/db/schema";
 import { assertSafeExternalUrl, hashUrl, normalizeUrl, safeFetchText } from "@/lib/security/ssrf";
 import { sanitizePlainText } from "@/lib/utils";
+import { extractMainTextFromHtml } from "./firecrawl";
 import { pickFeedImage } from "./images";
 
 const xmlParser = new XMLParser({
@@ -13,18 +14,84 @@ const xmlParser = new XMLParser({
   trimValues: true,
 });
 
-const robotsCache = new Map<string, { disallow: string[]; fetchedAt: number }>();
+interface RobotsRule {
+  allow: boolean;
+  pattern: string;
+}
+
+const robotsCache = new Map<string, { rules: RobotsRule[]; fetchedAt: number }>();
 const MAX_ROBOTS_CACHE = 200;
+const ROBOTS_AGENT_TOKEN = "tageslage-news-bot";
+
+/**
+ * Parses robots.txt per RFC 9309: consecutive User-agent lines form one group,
+ * the group naming our bot wins over "*", and rules of all matching groups merge.
+ */
+export function parseRobotsRules(text: string, agentToken = ROBOTS_AGENT_TOKEN): RobotsRule[] {
+  const groups: Array<{ agents: string[]; rules: RobotsRule[] }> = [];
+  let current: { agents: string[]; rules: RobotsRule[] } | null = null;
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.split("#")[0].trim();
+    const colon = line.indexOf(":");
+    if (colon < 0) continue;
+    const key = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+
+    if (key === "user-agent") {
+      // A User-agent line after rules starts a new group.
+      if (!current || current.rules.length > 0) {
+        current = { agents: [], rules: [] };
+        groups.push(current);
+      }
+      current.agents.push(value.toLowerCase());
+    } else if ((key === "allow" || key === "disallow") && current) {
+      // An empty Disallow allows everything, so it adds no rule.
+      if (value) current.rules.push({ allow: key === "allow", pattern: value });
+    }
+  }
+
+  const token = agentToken.toLowerCase();
+  const own = groups.filter((g) => g.agents.includes(token));
+  const chosen = own.length > 0 ? own : groups.filter((g) => g.agents.includes("*"));
+  return chosen.flatMap((g) => g.rules);
+}
+
+function robotsPatternMatches(pattern: string, path: string): boolean {
+  const anchored = pattern.endsWith("$");
+  const body = anchored ? pattern.slice(0, -1) : pattern;
+  const regex = body
+    .split("*")
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+    .join(".*");
+  return new RegExp(`^${regex}${anchored ? "$" : ""}`).test(path);
+}
+
+/** The longest matching rule decides; on a tie, Allow wins. No match means allowed. */
+export function isPathAllowedByRobots(rules: RobotsRule[], path: string): boolean {
+  let best: RobotsRule | null = null;
+  for (const rule of rules) {
+    if (!robotsPatternMatches(rule.pattern, path)) continue;
+    if (
+      !best ||
+      rule.pattern.length > best.pattern.length ||
+      (rule.pattern.length === best.pattern.length && rule.allow)
+    ) {
+      best = rule;
+    }
+  }
+  return best ? best.allow : true;
+}
 
 export async function isAllowedByRobots(urlStr: string): Promise<boolean> {
   try {
     const url = new URL(urlStr);
     const origin = url.origin;
     const cached = robotsCache.get(origin);
-    let disallow: string[] = [];
+    let rules: RobotsRule[] = [];
 
     if (cached && Date.now() - cached.fetchedAt < 3600_000) {
-      disallow = cached.disallow;
+      rules = cached.rules;
     } else {
       const robotsUrl = `${origin}/robots.txt`;
       const res = await safeFetchText(robotsUrl, {
@@ -33,30 +100,15 @@ export async function isAllowedByRobots(urlStr: string): Promise<boolean> {
         maxBytes: 100_000,
         maxRedirects: 2,
       });
-      if (res.ok && res.text) {
-        let inWildcard = false;
-        for (const rawLine of res.text.split(/\r?\n/)) {
-          const line = rawLine.split("#")[0].trim();
-          if (!line) continue;
-          const lower = line.toLowerCase();
-          if (lower.startsWith("user-agent:")) {
-            const agent = line.slice(11).trim();
-            inWildcard = agent === "*";
-          } else if (inWildcard && lower.startsWith("disallow:")) {
-            const rule = line.slice(9).trim();
-            if (rule) disallow.push(rule);
-          }
-        }
-      }
+      if (res.ok && res.text) rules = parseRobotsRules(res.text);
       if (robotsCache.size >= MAX_ROBOTS_CACHE) {
         const firstKey = robotsCache.keys().next().value;
         if (firstKey) robotsCache.delete(firstKey);
       }
-      robotsCache.set(origin, { disallow, fetchedAt: Date.now() });
+      robotsCache.set(origin, { rules, fetchedAt: Date.now() });
     }
 
-    const path = url.pathname || "/";
-    return !disallow.some((rule) => rule === "/" || path.startsWith(rule));
+    return isPathAllowedByRobots(rules, `${url.pathname || "/"}${url.search}`);
   } catch {
     return true;
   }
@@ -124,6 +176,23 @@ export function sourceBackoffMs(errorCount: number): number {
   return Math.min(24 * 3600_000, 15 * 60_000 * 2 ** (errorCount - 3));
 }
 
+/**
+ * Picks the sources for one ingest run: least recently fetched first, skipping
+ * sources still in their error backoff. Without the skip, sources in backoff stay
+ * the "oldest" forever and take every slot, so healthy feeds stop being fetched.
+ */
+export function selectSourcesForRun<
+  T extends { errorCount: number; lastFetchedAt: Date | null },
+>(candidates: T[], now = Date.now(), limit = MAX_SOURCES_PER_RUN): T[] {
+  return candidates
+    .filter((src) => {
+      const backoff = sourceBackoffMs(src.errorCount);
+      return !(backoff > 0 && src.lastFetchedAt && now - src.lastFetchedAt.getTime() < backoff);
+    })
+    .sort((a, b) => (a.lastFetchedAt?.getTime() ?? 0) - (b.lastFetchedAt?.getTime() ?? 0))
+    .slice(0, limit);
+}
+
 async function runPool<T>(items: T[], size: number, worker: (item: T) => Promise<void>) {
   let next = 0;
   const runners = Array.from({ length: Math.min(size, items.length) }, async () => {
@@ -140,6 +209,8 @@ interface ParsedFeedItem {
   link: string;
   publishedAt: Date | null;
   summary: string;
+  /** Longer article text from the feed itself (content:encoded, Atom content), or "". */
+  fullText: string;
   author: string | null;
   imageUrl: string | null;
 }
@@ -167,6 +238,10 @@ export function isSponsoredOrPaywallTitle(title: string): boolean {
   return AD_OR_PAYWALL_TITLE_RE.test(title.trim());
 }
 
+/** WordPress appends "The post … appeared first on …" to feed text. */
+const FEED_FOOTER_RE =
+  /\s*(?:The post .{1,300}? appeared first on .{1,120}?\.|Der Beitrag .{1,300}? erschien zuerst auf .{1,120}?\.)\s*$/i;
+
 export function cleanFeedSummary(rawText: string, maxLength = 480): string {
   const cleaned = sanitizePlainText(rawText, maxLength * 2)
     .replace(/\(Dokument,\s*öffnet ein neues Fenster\)/gi, "")
@@ -175,6 +250,7 @@ export function cleanFeedSummary(rawText: string, maxLength = 480): string {
     .replace(/([.!?…])\s+mehr\s*$/gi, "$1")
     .replace(/https?:\/\/\S+\.(?:mp4|webm|m3u8|jpg|jpeg|png|webp)\S*/gi, "")
     .replace(/https?:\/\/\S+/gi, "")
+    .replace(FEED_FOOTER_RE, "")
     .replace(/\s*\([^)]{1,45},\s*[^)]{1,45}\)\s*$/g, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -183,6 +259,28 @@ export function cleanFeedSummary(rawText: string, maxLength = 480): string {
   const cut = cleaned.slice(0, maxLength);
   const lastSpace = cut.lastIndexOf(" ");
   return `${(lastSpace > 120 ? cut.slice(0, lastSpace) : cut).trim()} …`;
+}
+
+const MAX_FEED_FULLTEXT = 5000;
+const SHORT_TEASER_CHARS = 160;
+
+/**
+ * Many feeds put a one-sentence teaser in <description> and the article body in
+ * <content:encoded> (Atom: <summary> vs. <content>). Keep the body as context, so
+ * detail pages and briefings are not limited to the teaser.
+ */
+function feedTextFields(teaserRaw: string, bodyRaw: string): { summary: string; fullText: string } {
+  let summary = cleanFeedSummary(teaserRaw || bodyRaw, 480);
+  const candidates = [bodyRaw, teaserRaw]
+    .filter(Boolean)
+    .map((html) => extractMainTextFromHtml(html, MAX_FEED_FULLTEXT));
+  const longest = (candidates.sort((a, b) => b.length - a.length)[0] ?? "").replace(FEED_FOOTER_RE, "");
+  const fullText = longest.length > summary.length + 200 ? longest : "";
+  // A bare one-liner teaser says little; open with the body instead.
+  if (fullText && summary.length < SHORT_TEASER_CHARS) {
+    summary = cleanFeedSummary(fullText, 480);
+  }
+  return { summary, fullText };
 }
 
 export function parseFeedXml(xml: string): ParsedFeedItem[] {
@@ -201,10 +299,10 @@ export function parseFeedXml(xml: string): ParsedFeedItem[] {
       const pubDate = pubStr ? new Date(pubStr) : null;
       const validDate =
         pubDate && !Number.isNaN(pubDate.getTime()) ? pubDate : null;
-      // Prefer concise <description> over full WordPress <content:encoded> HTML dumps
-      const desc = cleanFeedSummary(
-        extractText(raw.description || raw["content:encoded"]),
-        480,
+      // Concise <description> stays the teaser; <content:encoded> becomes context.
+      const { summary, fullText } = feedTextFields(
+        extractText(raw.description),
+        extractText(raw["content:encoded"]),
       );
       const imageUrl = pickFeedImage(raw);
 
@@ -212,7 +310,8 @@ export function parseFeedXml(xml: string): ParsedFeedItem[] {
         title,
         link,
         publishedAt: validDate,
-        summary: desc,
+        summary,
+        fullText,
         author: sanitizePlainText(extractText(raw["dc:creator"] || raw.author), 120) || null,
         imageUrl,
       });
@@ -236,9 +335,9 @@ export function parseFeedXml(xml: string): ParsedFeedItem[] {
       const pubDate = pubStr ? new Date(pubStr) : null;
       const validDate =
         pubDate && !Number.isNaN(pubDate.getTime()) ? pubDate : null;
-      const desc = cleanFeedSummary(
-        extractText(raw.summary || raw.content),
-        480,
+      const { summary, fullText } = feedTextFields(
+        extractText(raw.summary),
+        extractText(raw.content),
       );
       const imageUrl = pickFeedImage({ ...raw, link: links });
 
@@ -246,7 +345,8 @@ export function parseFeedXml(xml: string): ParsedFeedItem[] {
         title,
         link,
         publishedAt: validDate,
-        summary: desc,
+        summary,
+        fullText,
         author: sanitizePlainText(
           extractText((raw.author as Record<string, unknown> | undefined)?.name),
           120,
@@ -296,18 +396,17 @@ export async function ingestRssSources(limitPerSource = 12): Promise<{
   const processSource = async (src: (typeof activeSources)[number]) => {
     const sourceStart = Date.now();
     console.log(`[tageslage.rss] Quelle ${src.id} (${src.name}) gestartet`);
-    const backoff = sourceBackoffMs(src.errorCount);
-    if (
-      backoff > 0 &&
-      src.lastFetchedAt &&
-      Date.now() - src.lastFetchedAt.getTime() < backoff
-    ) {
-      return;
-    }
     try {
       if (src.respectRobots) {
         const allowed = await isAllowedByRobots(src.feedUrl);
-        if (!allowed) return;
+        if (!allowed) {
+          // Mark it as visited, or it stays the oldest source and blocks a slot every run.
+          await db
+            .update(sources)
+            .set({ lastFetchedAt: new Date(), lastError: "Durch robots.txt gesperrt." })
+            .where(eq(sources.id, src.id));
+          return;
+        }
       }
 
       const feed = await fetchFeedText(src.feedUrl, {
@@ -338,14 +437,15 @@ export async function ingestRssSources(limitPerSource = 12): Promise<{
             author: item.author,
             publishedAt: item.publishedAt ?? new Date(),
             summarySnippet: item.summary,
-            extractedContent: item.summary,
+            // "feed" text counts as extracted, so detail pages skip the page fetch.
+            extractedContent: item.fullText || item.summary,
             imageUrl: item.imageUrl,
             language: src.language,
             contentHash: crypto
               .createHash("sha256")
               .update(`${item.title}\n${item.summary}`)
               .digest("hex"),
-            extractionMethod: "rss",
+            extractionMethod: item.fullText ? "feed" : "rss",
           });
         } catch {
           // Skip invalid item URL
@@ -389,9 +489,7 @@ export async function ingestRssSources(limitPerSource = 12): Promise<{
     }
   };
 
-  const queue = [...activeSources]
-    .sort((a, b) => (a.lastFetchedAt?.getTime() ?? 0) - (b.lastFetchedAt?.getTime() ?? 0))
-    .slice(0, MAX_SOURCES_PER_RUN);
+  const queue = selectSourcesForRun(activeSources);
   await runPool(queue, FEED_CONCURRENCY, processSource);
 
   return { discovered, deduplicated, errors };

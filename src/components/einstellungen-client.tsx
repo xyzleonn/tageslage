@@ -101,6 +101,7 @@ export function EinstellungenClient(props: EinstellungenProps) {
   const [tab, setTab] = useState<TabId>("interessen");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [testingPush, setTestingPush] = useState(false);
 
   // Interests state
   const [interestList, setInterestList] = useState<InterestItem[]>(
@@ -297,6 +298,34 @@ export function EinstellungenClient(props: EinstellungenProps) {
     }
   }
 
+  async function handleTestPush() {
+    if (props.isGuest || !props.vapidPublicKey) return;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      setNotice("Web Push wird von diesem Browser nicht unterstützt.");
+      return;
+    }
+    setTestingPush(true);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = await reg?.pushManager.getSubscription();
+      if (!sub) {
+        setNotice("Bitte aktiviere Push zuerst auf diesem Gerät.");
+        return;
+      }
+      const res = await fetch("/api/push/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint: sub.endpoint }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      setNotice(res.ok ? "Test an den Push-Dienst übergeben." : (data.error || "Push-Test fehlgeschlagen."));
+    } catch {
+      setNotice("Push-Test fehlgeschlagen.");
+    } finally {
+      setTestingPush(false);
+    }
+  }
+
   async function triggerBriefing(edition: "morning" | "evening") {
     if (props.isGuest) {
       setNotice("Bitte erstelle zuerst einen Sync-Token, um eigene Briefings zu generieren.");
@@ -322,6 +351,16 @@ export function EinstellungenClient(props: EinstellungenProps) {
       }
     } finally {
       setGenerating(false);
+    }
+  }
+
+  const sourcesWithErrors: SourceItem[] = [];
+  const otherSources: SourceItem[] = [];
+  for (const source of props.sources) {
+    if (source.active && source.lastError) {
+      sourcesWithErrors.push(source);
+    } else {
+      otherSources.push(source);
     }
   }
 
@@ -991,19 +1030,29 @@ export function EinstellungenClient(props: EinstellungenProps) {
                 Informiert bei neuen Briefings und verifizierten Monitoring-Änderungen.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleEnablePush}
-              disabled={props.isGuest || !props.vapidPublicKey}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] disabled:opacity-50"
-            >
-              <Bell className="h-3.5 w-3.5" />
-              <span>
-                {!props.vapidPublicKey
-                  ? "Push nicht aktiviert"
-                  : "Push aktivieren"}
-              </span>
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleEnablePush}
+                disabled={props.isGuest || !props.vapidPublicKey}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                <span>
+                  {!props.vapidPublicKey
+                    ? "Push nicht aktiviert"
+                    : "Push aktivieren"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleTestPush}
+                disabled={props.isGuest || !props.vapidPublicKey || testingPush}
+                className="rounded-md border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+              >
+                Test-Push senden
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-4">
@@ -1164,8 +1213,16 @@ export function EinstellungenClient(props: EinstellungenProps) {
                   </div>
                 </div>
 
+                {sourcesWithErrors.length > 0 && (
+                  <p className="text-xs font-medium text-[var(--status-alert)]">
+                    {sourcesWithErrors.length === 1
+                      ? "1 aktive Quelle mit Fehler"
+                      : `${sourcesWithErrors.length} aktive Quellen mit Fehlern`}
+                  </p>
+                )}
+
                 <div className="divide-y divide-[var(--border-hairline)] text-xs">
-                  {props.sources.map((s) => (
+                  {[...sourcesWithErrors, ...otherSources].map((s) => (
                     <div
                       key={s.id}
                       className="flex flex-wrap items-center justify-between gap-2 py-2.5"
@@ -1178,7 +1235,13 @@ export function EinstellungenClient(props: EinstellungenProps) {
                           {s.lastFetchedLabel}
                         </span>
                         {s.lastError && (
-                          <p className="text-[var(--status-alert)]">
+                          <p
+                            className={
+                              s.active
+                                ? "text-[var(--status-alert)]"
+                                : "text-[var(--text-muted)]"
+                            }
+                          >
                             {s.lastError}
                           </p>
                         )}

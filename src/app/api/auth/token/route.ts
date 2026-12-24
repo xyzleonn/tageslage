@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { bookmarks, interests, sessions, userPreferences, users } from "@/db/schema";
+import { bookmarks, interests, rawArticles, sessions, userPreferences, users } from "@/db/schema";
 import {
   ensureBootstrapOwner,
   seedDemoBriefingIfEmpty,
@@ -77,21 +77,24 @@ export async function POST(request: Request) {
       .where(eq(userPreferences.userId, user.id));
   }
 
-  // Migrate locally bookmarked live articles into the new Sync-Token account
+  // Migrate locally bookmarked live articles into the new Sync-Token account.
+  // Local ids can point at raw articles the cleanup has since deleted; inserting
+  // those would break the foreign key and fail the whole account creation.
   if (
     parsed.success &&
     parsed.data.localBookmarkRawIds &&
     parsed.data.localBookmarkRawIds.length > 0
   ) {
-    await db
-      .insert(bookmarks)
-      .values(
-        parsed.data.localBookmarkRawIds.map((rawArticleId) => ({
-          userId: user.id,
-          rawArticleId,
-        })),
-      )
-      .onConflictDoNothing();
+    const existingRaw = await db
+      .select({ id: rawArticles.id })
+      .from(rawArticles)
+      .where(inArray(rawArticles.id, [...new Set(parsed.data.localBookmarkRawIds)]));
+    if (existingRaw.length > 0) {
+      await db
+        .insert(bookmarks)
+        .values(existingRaw.map(({ id }) => ({ userId: user.id, rawArticleId: id })))
+        .onConflictDoNothing();
+    }
   }
 
   // If visitor already picked topics locally, apply them immediately
@@ -102,15 +105,18 @@ export async function POST(request: Request) {
       .from(interests)
       .where(eq(interests.userId, user.id));
 
-    for (const item of existing) {
-      const shouldEnable = selectedSlugs.has(item.slug);
-      if (item.enabled !== shouldEnable) {
-        await db
-          .update(interests)
-          .set({ enabled: shouldEnable })
-          .where(eq(interests.id, item.id));
-      }
-    }
+    // Two bulk updates instead of one query per interest: each query is a
+    // subrequest on Workers.
+    const toEnable = existing.filter((i) => !i.enabled && selectedSlugs.has(i.slug)).map((i) => i.id);
+    const toDisable = existing.filter((i) => i.enabled && !selectedSlugs.has(i.slug)).map((i) => i.id);
+    await Promise.all([
+      toEnable.length > 0
+        ? db.update(interests).set({ enabled: true }).where(inArray(interests.id, toEnable))
+        : null,
+      toDisable.length > 0
+        ? db.update(interests).set({ enabled: false }).where(inArray(interests.id, toDisable))
+        : null,
+    ]);
 
     const existingSlugs = new Set(existing.map((e) => e.slug));
     let sortIdx = existing.length;
