@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/banner.png" alt="tageslage.: deine persönliche Zeitung, Briefings morgens und abends, mit Quellen" width="1000" />
+<img src="docs/banner.png" alt="tageslage.: your personal newspaper, morning and evening briefings, with sources" width="1000" />
 
-[**Web-App öffnen →**](https://tageslage.pages.dev)
+[**Open Web App →**](https://tageslage.pages.dev)
 
 <p>
   <img src="https://img.shields.io/badge/Next.js%2016-18181b?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js 16">
@@ -15,78 +15,78 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-18181b?style=flat-square" alt="MIT"></a>
 </p>
 
-[**Funktionen**](#funktionen) ·
-[**Lokal starten**](#lokal-starten) ·
+[**Features**](#features) ·
+[**Run Locally**](#run-locally) ·
 [**Deployment**](#deployment-cloudflare-workers) ·
-[**Betrieb**](docs/OPERATIONS.md) ·
-[**Mitmachen**](CONTRIBUTING.md)
+[**Operations**](docs/OPERATIONS.md) ·
+[**Contributing**](CONTRIBUTING.md)
 
 </div>
 
 ---
 
-## Überblick
+## Overview
 
-**tageslage.** ist eine persönliche digitale Zeitung. Sie liest deine Quellen selbst, fasst sie zu zwei Briefings pro Tag zusammen und beobachtet Themen, die du verfolgst. Jede Aussage hat einen Link zur Quelle, Fakten und Unsicheres werden getrennt.
+**tageslage.** is a personal digital newspaper. It reads your sources automatically, distills them into two daily briefings, and monitors topics you care about. Every claim links back to its source, separating confirmed facts from uncertainty.
 
-Die Zeitzone ist `Europe/Berlin`, Sommer- und Winterzeit sind eingerechnet. Ohne API-Schlüssel läuft sie im **Zero-AI-Modus** mit rein extraktiven Zusammenfassungen. Eigene KI-Schlüssel (BYOK) oder ein lokales Ollama sind optional.
+The timezone is `Europe/Berlin`, including daylight saving time. Without an API key, it runs in **Zero-AI mode** with purely extractive summaries. Bring-your-own AI keys (BYOK) or a local Ollama instance are optional.
 
 <p align="center">
-  <img src="docs/screenshots/desktop-heute.png" alt="Heute: aktuelle Meldungen nach Themen, mit Quelle und Uhrzeit" width="880" />
+  <img src="docs/screenshots/desktop-heute.png" alt="Today: latest news grouped by topic, with source and timestamp" width="880" />
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/desktop-archiv.png" alt="Archiv der Morgen- und Abend-Briefings mit Suche" width="430" />
+  <img src="docs/screenshots/desktop-archiv.png" alt="Archive of morning and evening briefings with search" width="430" />
   &nbsp;
-  <img src="docs/screenshots/desktop-monitoring.png" alt="Monitoring: beobachtete Themen mit Änderungs-Timeline" width="430" />
+  <img src="docs/screenshots/desktop-monitoring.png" alt="Monitoring: tracked topics with a change timeline" width="430" />
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/mobile-heute.png" alt="Heute auf dem iPhone" width="270" />
+  <img src="docs/screenshots/mobile-heute.png" alt="Today on iPhone" width="270" />
   &nbsp;&nbsp;&nbsp;
-  <img src="docs/screenshots/mobile-archiv.png" alt="Archiv auf dem iPhone" width="270" />
+  <img src="docs/screenshots/mobile-archiv.png" alt="Archive on iPhone" width="270" />
 </p>
 
 ---
 
-## Funktionen
+## Features
 
-- **Zwei Briefings pro Tag:**
-  - **Morgen (08:00):** kompakter Überblick mit bis zu 5 relevanten Entwicklungen.
-  - **Abend (20:00):** Updates zu laufenden Themen, neue Entscheidungen, Abstimmungen und Releases. Unveränderte Meldungen wiederholt es nicht.
-- **Recherche-Pipeline:** RSS-Discovery (Tagesschau, Deutschlandfunk, WDR, Bundestag, Heise, Golem, ComputerBase, OpenAI, DeepMind, GitHub, NVIDIA, Steam und weitere), optionale Firecrawl-Extraktion, URL-Normalisierung, Clustering ähnlicher Meldungen und verifizierte Quellenlinks.
-- **Themen-Monitoring:** Beobachtungsaufträge in natürlicher Sprache mit Änderungs-Timeline. Neue Nutzer und Gäste starten ohne vorgegebene Themen und können eigene anlegen.
-- **Provider-agnostische KI:** Google Gemini, OpenAI, NVIDIA NIM, OpenAI-kompatible Endpunkte und lokales Ollama. Recherche, Klassifikation, Synthese und Verifikation lassen sich getrennt konfigurieren, mit Fallback-Routing und Tageslimits.
-- **PWA für iPhone und Desktop:** Safe-Area-Support, Bottom-Navigation, Offline-Seite und Web Push (VAPID, zuverlässig aktivier- und testbar).
-- **Postfach, Archiv, Entdecken & Lesezeichen:** Postfach (Inbox), durchsuchbares Archiv der Briefings, Suche über alle Meldungen mit Filtern nach Kategorie und Quelle, Live-Lesezeichen sowie Story-Clustering.
-- **Kennzahlen & Kontext:** Kennzahlen-Block mit einfachem Balkendiagramm (ohne API-Key), kontextbezogene Statistiken im Feed sowie Quellenbilder und erweiterter belegter Kontext auf Artikelseiten.
+- **Two daily briefings:**
+  - **Morning (08:00):** concise overview with up to 5 notable developments.
+  - **Evening (20:00):** updates on ongoing stories, new decisions, votes, and releases. Unchanged items are not repeated.
+- **Research pipeline:** RSS discovery (Tagesschau, Deutschlandfunk, WDR, Bundestag, Heise, Golem, ComputerBase, OpenAI, DeepMind, GitHub, NVIDIA, Steam, and more), optional Firecrawl extraction, URL normalization, clustering of similar articles, and verified source links.
+- **Topic monitoring:** natural-language watchlists with a change timeline. New users and guests start with no preset topics and can add their own.
+- **Provider-agnostic AI:** Google Gemini, OpenAI, NVIDIA NIM, OpenAI-compatible endpoints, and local Ollama. Research, classification, synthesis, and verification can be configured independently, with fallback routing and daily limits.
+- **PWA for iPhone and desktop:** safe-area support, bottom navigation, offline page, and Web Push (VAPID, reliably activatable and testable).
+- **Inbox, archive, discover, and bookmarks:** inbox, searchable briefing archive, full-text search across all stories with category and source filters, live bookmarks, and story clustering.
+- **Metrics and context:** metrics block with a simple bar chart (no API key required), contextual stats in the feed, plus source images and expanded cited context on article pages.
 
-### Sicherheit und Betrieb
+### Security and operations
 
-- **SSRF-Schutz** für alle abgerufenen Feeds und Links (blockiert interne Hosts und private IP-Bereiche, auch über Weiterleitungen).
-- **CSRF-Prüfung** (Origin-Check) für schreibende Anfragen, **Rate-Limiting** und strenge **Security-Header**.
-- **Verschlüsselte Nutzerschlüssel:** BYOK-API-Keys liegen mit AES-256-GCM verschlüsselt in der Datenbank.
-- **Zuverlässiger Scheduler:** Jobs mit atomarem Claim, Wiederholungen mit Backoff und Erkennung hängender Jobs. Ein Cron Trigger läuft alle 15 Minuten.
-- **Health-Endpunkt** `/api/health` meldet `degraded`, wenn 60 Minuten lang kein Job abgeschlossen wurde.
-- **CI:** Lint, Typecheck, Tests mit Coverage, beide Builds, Smoke-Test des Produktionsservers, Secret-Scan (gitleaks) und `pnpm audit`.
+- **SSRF protection** for all fetched feeds and links (blocks internal hosts and private IP ranges, including across redirects).
+- **CSRF protection** (Origin check) for mutating requests, **rate limiting**, and strict **security headers**.
+- **Encrypted user keys:** BYOK API keys are stored encrypted with AES-256-GCM in the database.
+- **Reliable scheduler:** jobs with atomic claiming, backoff retries, and stalled-job detection. A Cron Trigger runs every 15 minutes.
+- **Health endpoint** `/api/health` reports `degraded` if no job has completed in 60 minutes.
+- **CI:** lint, typecheck, tests with coverage, both builds, production server smoke test, secret scanning (gitleaks), and `pnpm audit`.
 
 ---
 
-## Laufzeit-Pfade
+## Runtime paths
 
-| Pfad | Zweck | Status |
+| Path | Purpose | Status |
 | :--- | :--- | :--- |
-| `pnpm dev` / `pnpm build` (Next.js) | lokale Entwicklung, Docker-Standalone | unterstützt |
-| `pnpm build:vinext` + `pnpm deploy:vinext` (Cloudflare Workers) | Produktion | **primär** |
-| `pnpm worker` | eigenständiger Scheduler für Docker | optional |
+| `pnpm dev` / `pnpm build` (Next.js) | local development, Docker standalone | supported |
+| `pnpm build:vinext` + `pnpm deploy:vinext` (Cloudflare Workers) | production | **primary** |
+| `pnpm worker` | standalone scheduler for Docker | optional |
 
-Änderungen immer in beiden Builds prüfen (`pnpm build` und `pnpm build:vinext`).
+Always verify changes in both builds (`pnpm build` and `pnpm build:vinext`).
 
 ---
 
-## Lokal starten
+## Run Locally
 
-Voraussetzungen: **Node.js** und **pnpm**.
+Requirements: **Node.js** and **pnpm**.
 
 ```bash
 git clone https://github.com/xyzleonn/tageslage.git
@@ -96,31 +96,31 @@ cp .env.example .env.local
 pnpm dev
 ```
 
-Ohne gesetzte `DATABASE_URL` startet die App mit einer persistenten eingebetteten PostgreSQL-Datenbank (`@electric-sql/pglite` unter `.data/pglite`). Für eine externe Datenbank setzt du `DATABASE_URL` in `.env.local` und führst `pnpm db:push` aus.
+Without `DATABASE_URL` set, the app starts with a persistent embedded PostgreSQL database (`@electric-sql/pglite` under `.data/pglite`). For an external database, set `DATABASE_URL` in `.env.local` and run `pnpm db:push`.
 
-### Befehle
+### Commands
 
-| Befehl | Beschreibung |
+| Command | Description |
 | :--- | :--- |
-| `pnpm dev` | Entwicklungsserver auf `http://localhost:3000` |
-| `pnpm lint` / `pnpm typecheck` | statische Prüfung |
-| `pnpm test` / `pnpm test:coverage` | Tests auf einer In-Memory-Datenbank, nie auf `.data/` |
-| `pnpm build` / `pnpm build:vinext` | Next.js- und Cloudflare-Build |
-| `BASE_URL=… pnpm smoke` | Black-Box-Prüfung eines laufenden Servers |
-| `pnpm db:generate` / `pnpm db:migrate` | Drizzle-Migrationen |
+| `pnpm dev` | development server at `http://localhost:3000` |
+| `pnpm lint` / `pnpm typecheck` | static checks |
+| `pnpm test` / `pnpm test:coverage` | tests on an in-memory database, never `.data/` |
+| `pnpm build` / `pnpm build:vinext` | Next.js and Cloudflare builds |
+| `BASE_URL=… pnpm smoke` | black-box check of a running server |
+| `pnpm db:generate` / `pnpm db:migrate` | Drizzle migrations |
 
-### Datenbank-Schema
+### Database schema
 
-Das Schema wird beim Start idempotent angelegt und erweitert (`ensureDatabaseSchema`). Für verwaltete Umgebungen liegt eine Drizzle-Baseline in `drizzle/`. Neue Spalten gehören in `src/db/schema.ts`, ins Bootstrap-SQL und in den Fast-Path-Probe in `src/db/index.ts`.
+The schema is created and migrated idempotently on startup (`ensureDatabaseSchema`). For managed environments, a Drizzle baseline lives in `drizzle/`. New columns belong in `src/db/schema.ts`, the bootstrap SQL, and the fast-path probe in `src/db/index.ts`.
 
 ---
 
 ## Deployment (Cloudflare Workers)
 
-**tageslage.** läuft über [`vinext`](https://github.com/cloudflare/vinext) auf Cloudflare Workers. Der Cron Trigger (`*/15 * * * *`, siehe `cloudflare.config.ts`) startet Briefings und Monitoring-Checks.
+**tageslage.** runs on Cloudflare Workers via [`vinext`](https://github.com/cloudflare/vinext). The Cron Trigger (`*/15 * * * *`, see `cloudflare.config.ts`) runs briefings and monitoring checks.
 
-1. PostgreSQL anlegen, zum Beispiel bei [Neon](https://neon.tech), und die `DATABASE_URL` bereithalten.
-2. Bauen und deployen:
+1. Provision a PostgreSQL database, for example on [Neon](https://neon.tech), and have your `DATABASE_URL` ready.
+2. Build and deploy:
 
 ```bash
 pnpm build:vinext
@@ -128,44 +128,44 @@ pnpm dlx cf login
 pnpm deploy:vinext
 ```
 
-3. Secrets setzen (`DATABASE_URL`, `SESSION_SECRET`, `ENCRYPTION_KEY`, `PUBLIC_MODE=true`):
+3. Set secrets (`DATABASE_URL`, `SESSION_SECRET`, `ENCRYPTION_KEY`, `PUBLIC_MODE=true`):
 
 ```bash
 pnpm dlx cf workers secrets update DATABASE_URL
 ```
 
-Ein getrenntes **Staging** (`pnpm deploy:staging`, eigener Worker und eigene Datenbank-Branch), Rollback, Überwachung und alle Umgebungsvariablen stehen in [`docs/OPERATIONS.md`](docs/OPERATIONS.md).
+A separate **staging** environment (`pnpm deploy:staging`, its own Worker and database branch), rollback, monitoring, and all environment variables are documented in [`docs/OPERATIONS.md`](docs/OPERATIONS.md).
 
 ### Docker
 
-Der Scheduler läuft entweder über den eigenständigen Worker (`pnpm worker`) oder über einen externen Cron-Aufruf auf `POST /api/cron/tick` mit `Authorization: Bearer $CRON_SECRET`.
+The scheduler runs either as the standalone worker (`pnpm worker`) or via an external cron call to `POST /api/cron/tick` with `Authorization: Bearer $CRON_SECRET`.
 
 ```bash
 cp .env.example .env
-# Secrets und gewünschte API-Schlüssel in .env eintragen
+# Add secrets and desired API keys to .env
 docker compose up -d --build
 ```
 
-Gestartet werden `postgres` (PostgreSQL 17), `web` (Next.js-Standalone auf Port `3000`) und `worker` (Briefings und Monitoring-Checks).
+This starts `postgres` (PostgreSQL 17), `web` (Next.js standalone on port `3000`), and `worker` (briefings and monitoring checks).
 
 ---
 
-## Projektstruktur
+## Project structure
 
-| Ordner | Inhalt |
+| Directory | Contents |
 | :--- | :--- |
-| `src/app` | Seiten (Server Components) und `api/`-Routen |
-| `src/lib/pipeline` | RSS, Clustering, Briefing, Monitoring |
-| `src/lib/scheduler` | Job-Queue und Tick |
-| `src/lib/security` | SSRF-Schutz, Rate-Limit, Secrets, Header |
-| `src/lib/ai` | Provider-Anbindung |
-| `src/db` | Schema und Start-Bootstrap |
-| `scripts` | Smoke-Test und `render-assets.swift` für Banner und Icon |
+| `src/app` | pages (Server Components) and `api/` routes |
+| `src/lib/pipeline` | RSS, clustering, briefing, monitoring |
+| `src/lib/scheduler` | job queue and tick |
+| `src/lib/security` | SSRF protection, rate limiting, secrets, headers |
+| `src/lib/ai` | provider integrations |
+| `src/db` | schema and startup bootstrap |
+| `scripts` | smoke test and `render-assets.swift` for banner and icon |
 
-Neue API-Routen werden mit `apiRoute` aus `src/lib/api/route.ts` gebaut (Login, Rate-Limit, Fehlerprotokoll).
+New API routes are built with `apiRoute` from `src/lib/api/route.ts` (auth, rate limit, error logging).
 
 ---
 
-## Lizenz
+## License
 
-Veröffentlicht unter der [MIT License](LICENSE).
+Released under the [MIT License](LICENSE).
